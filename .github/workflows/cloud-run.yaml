@@ -1,0 +1,269 @@
+name: Cloud Run CI/CD
+
+on:
+  workflow_call:
+    inputs:
+      project_id: {required: true, type: string}
+      service_name: {required: true, type: string}
+      service_account: {required: true, type: string}
+      workload_identity_provider: {required: true, type: string}
+      artifact_registry_repository: {required: true, type: string}
+      artifact_registry_host: {type: string, default: us-central1-docker.pkg.dev}
+      region: {type: string, default: us-central1}
+      java_version: {type: string, default: '21'}
+      dockerfile: {type: string, default: Dockerfile}
+      docker_context: {type: string, default: '.'}
+      port: {type: number, default: 8080}
+      memory: {type: string, default: 512Mi}
+      cpu: {type: string, default: '1'}
+      min_instances: {type: number, default: 1}
+      max_instances: {type: number, default: 1}
+      request_timeout: {type: number, default: 300}
+      concurrency: {type: number, default: 80}
+      allow_unauthenticated: {type: boolean, default: true}
+      spring_profile: {type: string, default: cloud}
+      health_path: {type: string, default: /actuator/health}
+      continue_on_test_error: {type: boolean, default: true}
+      template_ref:
+        description: Must match the workflow ref in the caller's uses declaration.
+        type: string
+        default: main
+    secrets:
+      GH_TOKEN: {required: true}
+      PROB_SERVICE_TOKEN_URL: {required: true}
+      PROB_SERVICE_TOKEN_CLIENT_ID: {required: true}
+      PROB_SERVICE_TOKEN_CLIENT_SECRET: {required: true}
+      PROB_SERVICE_TOKEN_TENANT_ID: {required: true}
+      FLOW_CHANGE_ID: {required: false}
+      RESOURCE_ID: {required: true}
+      FLOW_TYPE: {required: true}
+
+env:
+  PROJECT_ID: ${{ inputs.project_id }}
+  SERVICE_ACCOUNT_EMAIL: ${{ inputs.service_account }}
+  SERVICE_NAME: ${{ inputs.service_name }}
+  REGION: ${{ inputs.region }}
+  ARTIFACT_REGISTRY_HOST: ${{ inputs.artifact_registry_host }}
+  ARTIFACT_REGISTRY_REPOSITORY: ${{ inputs.artifact_registry_repository }}
+  JAVA_VERSION: ${{ inputs.java_version }}
+  WORKLOAD_IDENTITY_PROVIDER: ${{ inputs.workload_identity_provider }}
+  CLOUD_RUN_SCRIPTS: ${{ github.workspace }}/pipeline-template/scripts/cloud-run
+  PIPELINE_LOGGER: ${{ github.workspace }}/pipeline-template/scripts/pipeline_logs.py
+  DOCKERFILE: ${{ inputs.dockerfile }}
+  DOCKER_CONTEXT: ${{ inputs.docker_context }}
+  HEALTH_PATH: ${{ inputs.health_path }}
+  RUN_PORT: ${{ inputs.port }}
+  RUN_MEMORY: ${{ inputs.memory }}
+  RUN_CPU: ${{ inputs.cpu }}
+  MIN_INSTANCES: ${{ inputs.min_instances }}
+  MAX_INSTANCES: ${{ inputs.max_instances }}
+  REQUEST_TIMEOUT: ${{ inputs.request_timeout }}
+  RUN_CONCURRENCY: ${{ inputs.concurrency }}
+  PUBLIC_ACCESS: ${{ inputs.allow_unauthenticated }}
+  SPRING_PROFILE: ${{ inputs.spring_profile }}
+
+  # Same Pipeline Logs API and OAuth credentials used by the Apigee workflow.
+  PIPELINE_LOGS_URL: https://forgesphere.probestack.io/pipeline-logs
+  TOKEN_ISSUER_URL: ${{ secrets.PROB_SERVICE_TOKEN_URL }}
+  CLIENT_ID: ${{ secrets.PROB_SERVICE_TOKEN_CLIENT_ID }}
+  CLIENT_SECRET: ${{ secrets.PROB_SERVICE_TOKEN_CLIENT_SECRET }}
+  ORGANIZATION_ID: ${{ secrets.PROB_SERVICE_TOKEN_TENANT_ID }}
+  PL_PIPELINE_TYPE: MICROSERVICE
+  FLOW_TYPE: ${{ secrets.FLOW_TYPE }}
+  RESOURCE_ID: ${{ secrets.RESOURCE_ID }}
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: resource
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          path: resource
+          persist-credentials: false
+
+      - name: Checkout shared pipeline scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ForgeCrux/pipeline-template
+          ref: ${{ inputs.template_ref }}
+          token: ${{ secrets.GH_TOKEN }}
+          path: pipeline-template
+          persist-credentials: false
+
+      - name: Install Pipeline Logs dependency
+        run: python3 -m pip install --disable-pip-version-check 'requests>=2.32,<3'
+
+      - name: Resolve ForgeSphere flow ID
+        env:
+          RAW_FLOW_CHANGE_ID: ${{ secrets.FLOW_CHANGE_ID }}
+        run: python3 "$CLOUD_RUN_SCRIPTS/resolve_flow_change_id.py"
+
+      - name: Validate Cloud Run configuration
+        run: bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" VALIDATION -- bash "$CLOUD_RUN_SCRIPTS/validate.sh"
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          java-version: ${{ env.JAVA_VERSION }}
+          distribution: 'temurin'
+          cache: maven
+          cache-dependency-path: resource/pom.xml
+
+      - name: Build with Maven
+        run: bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" BUILD -- mvn clean compile -B
+
+      - name: Run tests
+        run: bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" TEST -- mvn test -B
+        continue-on-error: ${{ inputs.continue_on_test_error }}
+
+      - name: Package application
+        run: bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" PACKAGE -- mvn package -DskipTests -B
+
+  deploy:
+    needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: resource
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          path: resource
+          persist-credentials: false
+
+      - name: Checkout shared pipeline scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ForgeCrux/pipeline-template
+          ref: ${{ inputs.template_ref }}
+          token: ${{ secrets.GH_TOKEN }}
+          path: pipeline-template
+          persist-credentials: false
+
+      - name: Install Pipeline Logs dependency
+        run: python3 -m pip install --disable-pip-version-check 'requests>=2.32,<3'
+
+      - name: Resolve ForgeSphere flow ID
+        env:
+          RAW_FLOW_CHANGE_ID: ${{ secrets.FLOW_CHANGE_ID }}
+        run: python3 "$CLOUD_RUN_SCRIPTS/resolve_flow_change_id.py"
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ inputs.workload_identity_provider }}
+          service_account: ${{ env.SERVICE_ACCOUNT_EMAIL }}
+          token_format: access_token
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ inputs.project_id }}
+
+      - name: Configure Docker for Artifact Registry
+        run: bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" DOCKER_CONFIG -- gcloud auth configure-docker "${ARTIFACT_REGISTRY_HOST}" --quiet
+
+      - name: Build and Push Docker Image
+        run: |
+          IMAGE_TAG=${{ github.sha }}
+          IMAGE_NAME=${ARTIFACT_REGISTRY_HOST}/${ARTIFACT_REGISTRY_REPOSITORY}/${SERVICE_NAME}
+
+          bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" DOCKER_BUILD -- docker build -f "$DOCKERFILE" -t "${IMAGE_NAME}:${IMAGE_TAG}" "$DOCKER_CONTEXT"
+          bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" DOCKER_PUSH -- docker push "${IMAGE_NAME}:${IMAGE_TAG}"
+
+      - name: Deploy to Cloud Run
+        run: |
+          access_flag=--no-allow-unauthenticated
+          if [[ "$PUBLIC_ACCESS" == true ]]; then access_flag=--allow-unauthenticated; fi
+          bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" DEPLOY -- gcloud run deploy ${SERVICE_NAME} \
+            --image=${ARTIFACT_REGISTRY_HOST}/${ARTIFACT_REGISTRY_REPOSITORY}/${SERVICE_NAME}:${{ github.sha }} \
+            --platform=managed \
+            --region=${REGION} \
+            "$access_flag" \
+            --port="$RUN_PORT" \
+            --memory="$RUN_MEMORY" \
+            --cpu="$RUN_CPU" \
+            --min-instances="$MIN_INSTANCES" \
+            --max-instances="$MAX_INSTANCES" \
+            --timeout="$REQUEST_TIMEOUT" \
+            --concurrency="$RUN_CONCURRENCY" \
+            --set-env-vars="SPRING_PROFILES_ACTIVE=${SPRING_PROFILE},SPRING_CLOUD_GCP_PROJECT_ID=${PROJECT_ID}" \
+            --quiet
+
+      - name: Get Service URL
+        run: |
+          SERVICE_URL=$(gcloud run services describe ${SERVICE_NAME} \
+            --region=${REGION} \
+            --format='value(status.url)')
+          echo "Service: ${SERVICE_NAME}"
+          echo "URL: ${SERVICE_URL}"
+
+      - name: Health Check
+        run: |
+          SERVICE_URL=$(gcloud run services describe ${SERVICE_NAME} \
+            --region=${REGION} \
+            --format='value(status.url)')
+          sleep 10
+          bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" VERIFY -- curl -f "${SERVICE_URL}${HEALTH_PATH}"
+
+  pipeline-status:
+    name: Report ForgeSphere pipeline status
+    needs: [build-and-test, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: resource
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          path: resource
+          persist-credentials: false
+
+      - name: Checkout shared pipeline scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ForgeCrux/pipeline-template
+          ref: ${{ inputs.template_ref }}
+          token: ${{ secrets.GH_TOKEN }}
+          path: pipeline-template
+          persist-credentials: false
+
+      - name: Install Pipeline Logs dependency
+        run: python3 -m pip install --disable-pip-version-check 'requests>=2.32,<3'
+
+      - name: Resolve ForgeSphere flow ID
+        env:
+          RAW_FLOW_CHANGE_ID: ${{ secrets.FLOW_CHANGE_ID }}
+        run: python3 "$CLOUD_RUN_SCRIPTS/resolve_flow_change_id.py"
+
+      - name: Publish final pipeline status
+        env:
+          BUILD_RESULT: ${{ needs.build-and-test.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+        run: |
+          status=FAILED
+          if [[ "$BUILD_RESULT" == success && "$DEPLOY_RESULT" == success ]]; then
+            status=COMPLETED
+          fi
+          python3 "$PIPELINE_LOGGER" event EXECUTION -- FINAL_STATUS \
+            --status "$status" \
+            --message "Pipeline $status (build=$BUILD_RESULT, deploy=$DEPLOY_RESULT)"
