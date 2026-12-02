@@ -3,6 +3,19 @@ name: Cloud Run CI/CD
 on:
   workflow_call:
     inputs:
+      resource_id:
+        description: ForgeSphere resource ID associated with this run.
+        required: true
+        type: string
+      flow_type:
+        description: ForgeSphere flow type associated with this run.
+        required: true
+        type: string
+      flow_change_id:
+        description: Optional flow UUID; omitted values get a unique ID per run attempt.
+        required: false
+        type: string
+        default: ''
       project_id: {required: true, type: string}
       service_name: {required: true, type: string}
       service_account: {required: true, type: string}
@@ -34,9 +47,6 @@ on:
       PROB_SERVICE_TOKEN_CLIENT_ID: {required: true}
       PROB_SERVICE_TOKEN_CLIENT_SECRET: {required: true}
       PROB_SERVICE_TOKEN_TENANT_ID: {required: true}
-      FLOW_CHANGE_ID: {required: false}
-      RESOURCE_ID: {required: true}
-      FLOW_TYPE: {required: true}
 
 env:
   PROJECT_ID: ${{ inputs.project_id }}
@@ -69,8 +79,8 @@ env:
   CLIENT_SECRET: ${{ secrets.PROB_SERVICE_TOKEN_CLIENT_SECRET }}
   ORGANIZATION_ID: ${{ secrets.PROB_SERVICE_TOKEN_TENANT_ID }}
   PL_PIPELINE_TYPE: MICROSERVICE
-  FLOW_TYPE: ${{ secrets.FLOW_TYPE }}
-  RESOURCE_ID: ${{ secrets.RESOURCE_ID }}
+  FLOW_TYPE: ${{ inputs.flow_type }}
+  RESOURCE_ID: ${{ inputs.resource_id }}
 
 permissions:
   contents: read
@@ -103,7 +113,7 @@ jobs:
 
       - name: Resolve ForgeSphere flow ID
         env:
-          RAW_FLOW_CHANGE_ID: ${{ secrets.FLOW_CHANGE_ID }}
+          RAW_FLOW_CHANGE_ID: ${{ inputs.flow_change_id }}
         run: python3 "$CLOUD_RUN_SCRIPTS/resolve_flow_change_id.py"
 
       - name: Validate Cloud Run configuration
@@ -160,7 +170,7 @@ jobs:
 
       - name: Resolve ForgeSphere flow ID
         env:
-          RAW_FLOW_CHANGE_ID: ${{ secrets.FLOW_CHANGE_ID }}
+          RAW_FLOW_CHANGE_ID: ${{ inputs.flow_change_id }}
         run: python3 "$CLOUD_RUN_SCRIPTS/resolve_flow_change_id.py"
 
       - name: Authenticate to Google Cloud
@@ -252,7 +262,7 @@ jobs:
 
       - name: Resolve ForgeSphere flow ID
         env:
-          RAW_FLOW_CHANGE_ID: ${{ secrets.FLOW_CHANGE_ID }}
+          RAW_FLOW_CHANGE_ID: ${{ inputs.flow_change_id }}
         run: python3 "$CLOUD_RUN_SCRIPTS/resolve_flow_change_id.py"
 
       - name: Publish final pipeline status

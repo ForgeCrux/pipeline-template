@@ -15,6 +15,19 @@ import pipeline_logs
 import resolve_flow_change_id as flow
 
 class LoggingTests(unittest.TestCase):
+    def test_new_runs_get_different_flow_ids(self):
+        args = ("", "abcdef", "feature-adarsha", "owner/repo")
+        self.assertNotEqual(flow.resolve(*args, "123", "1"),
+                            flow.resolve(*args, "124", "1"))
+
+    def test_missing_metadata_fails_before_log_events(self):
+        for metadata in ({}, {"RESOURCE_ID": "resource", "FLOW_TYPE": "  "}):
+            with self.assertRaisesRegex(ValueError, "Missing ForgeSphere run metadata"):
+                flow.validate_metadata(metadata)
+
+    def test_run_metadata_is_accepted(self):
+        flow.validate_metadata({"RESOURCE_ID": "resource", "FLOW_TYPE": "DEPLOY"})
+
     def test_flow_id_shared_between_jobs_and_changes_on_rerun(self):
         args = ("", "abcdef", "feature-adarsha", "owner/repo", "123")
         first = flow.resolve(*args, "1")

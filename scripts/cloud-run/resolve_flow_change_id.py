@@ -18,7 +18,20 @@ def resolve(raw, sha, branch, repository, run_id, attempt):
     return str(uuid.uuid5(uuid.NAMESPACE_URL,
         f"https://github.com/{repository}/actions/runs/{run_id}/attempts/{attempt}"))
 
+def validate_metadata(environment):
+    missing = [name for name in ("RESOURCE_ID", "FLOW_TYPE")
+               if not environment.get(name, "").strip()]
+    if missing:
+        raise ValueError(
+            "Missing ForgeSphere run metadata: " + ", ".join(missing)
+            + ". Pass resource_id and flow_type as run inputs; for push runs "
+              "configure RESOURCE_ID and FLOW_TYPE repository variables.")
+
 if __name__ == "__main__":
+    try:
+        validate_metadata(os.environ)
+    except ValueError as error:
+        raise SystemExit(str(error))
     flow_id = resolve(
         os.getenv("RAW_FLOW_CHANGE_ID", ""), os.getenv("GITHUB_SHA", ""),
         os.getenv("GITHUB_REF_NAME", ""), os.environ["GITHUB_REPOSITORY"],

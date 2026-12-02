@@ -15,6 +15,21 @@ name: Cloud Run CI/CD
 on:
   push:
     branches: [feature-adarsha, release]
+  workflow_dispatch:
+    inputs:
+      resource_id:
+        description: ForgeSphere resource ID for this run.
+        required: true
+        type: string
+      flow_type:
+        description: ForgeSphere flow type for this run.
+        required: true
+        type: string
+      flow_change_id:
+        description: Optional flow UUID; leave empty to generate a new ID for this run.
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -24,6 +39,9 @@ jobs:
   cloud-run:
     uses: ForgeCrux/pipeline-template/.github/workflows/cloud-run.yaml@main
     with:
+      resource_id: ${{ inputs.resource_id || vars.RESOURCE_ID }}
+      flow_type: ${{ inputs.flow_type || vars.FLOW_TYPE }}
+      flow_change_id: ${{ inputs.flow_change_id }}
       project_id: ${{ vars.GCP_PROJECT_ID }}
       service_name: ${{ vars.CLOUD_RUN_SERVICE_NAME }}
       service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
@@ -35,9 +53,6 @@ jobs:
       PROB_SERVICE_TOKEN_CLIENT_ID: ${{ secrets.PROB_SERVICE_TOKEN_CLIENT_ID }}
       PROB_SERVICE_TOKEN_CLIENT_SECRET: ${{ secrets.PROB_SERVICE_TOKEN_CLIENT_SECRET }}
       PROB_SERVICE_TOKEN_TENANT_ID: ${{ secrets.PROB_SERVICE_TOKEN_TENANT_ID }}
-      FLOW_CHANGE_ID: ${{ secrets.FLOW_CHANGE_ID }}
-      RESOURCE_ID: ${{ secrets.RESOURCE_ID }}
-      FLOW_TYPE: ${{ secrets.FLOW_TYPE }}
 ```
 
 Configure these repository variables for review-load-balancer:
@@ -50,7 +65,16 @@ Configure these repository variables for review-load-balancer:
 | GCP_WORKLOAD_IDENTITY_PROVIDER | projects/861433193200/locations/global/workloadIdentityPools/github-pool/providers/github-provider |
 | ARTIFACT_REGISTRY_REPOSITORY | probestack-prod/probestack-prod-apps |
 
-The declared logging secrets must be available to the caller. GH_TOKEN must have
+RESOURCE_ID and FLOW_TYPE are run metadata, not secrets. ForgeSphere passes
+resource_id and flow_type via workflow_dispatch; the caller forwards them to
+the reusable workflow. Optional flow_change_id accepts a new UUID supplied for
+that run. If omitted, all jobs derive the same unique ID for the run attempt.
+For push-triggered runs, set RESOURCE_ID and FLOW_TYPE as repository variables.
+Do not store a persistent FLOW_CHANGE_ID variable: its default must stay empty.
+PL_PIPELINE_TYPE is fixed to MICROSERVICE inside the shared workflow and is not
+a caller input.
+
+The declared OAuth logging secrets must be available to the caller. GH_TOKEN must have
 read access to ForgeCrux/pipeline-template because GITHUB_TOKEN from the caller
 cannot check out a different private repository. Also allow this reusable workflow
 in the template repository's Actions access settings for the calling repository.
@@ -59,7 +83,7 @@ does not create service credentials or broaden repository access.
 
 ## Inputs and deployment
 
-Required inputs are project_id, service_name, service_account,
+Required inputs are resource_id, flow_type, project_id, service_name, service_account,
 workload_identity_provider and artifact_registry_repository.
 
 Defaults preserve the supplied deployment: us-central1, us-central1-docker.pkg.dev,
@@ -113,3 +137,30 @@ Merge the template PR first, then the resource caller PR. The resource merge
 triggers the existing Cloud Run deployment. Confirm log ingestion and pipeline
 status in ForgeSphere on that first run; offline tests do not establish service
 credential validity.
+
+## ForgeSphere dispatch example
+
+Dispatch the resource's existing workflow with metadata as inputs:
+
+```json
+{
+  "ref": "feature-adarsha",
+  "inputs": {
+    "resource_id": "<ForgeSphere resource ID>",
+    "flow_type": "<ForgeSphere flow type>",
+    "flow_change_id": "<new UUID for this run, or omit this field>"
+  }
+}
+```
+
+Use POST /repos/{owner}/{repo}/actions/workflows/ci-cd.yml/dispatches.
+The workflow must also be present on the repository's default branch for manual/API
+dispatch. The optional UUID is reused across build, deploy and final-status jobs;
+when omitted, the resolver includes the GitHub run ID and attempt to avoid reuse
+between runs. No caller PL_PIPELINE_TYPE field is accepted.
+
+Migration: merge the template update first, then the caller update immediately.
+Existing callers passing the three metadata fields under secrets must move them
+to with; the updated template no longer declares them as secrets.
+
+Missing or whitespace-only RESOURCE_ID/FLOW_TYPE values now stop the resolver before any log event is sent, with a message explaining run inputs and push-run repository variables.
