@@ -3,8 +3,7 @@ name: Commit author policy
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main]
+  # PR-only: merge commits on main often use @users.noreply.github.com (GitHub UI).
 
 permissions:
   contents: read
