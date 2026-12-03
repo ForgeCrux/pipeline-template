@@ -65,7 +65,7 @@ env:
   CLOUD_RUN_SCRIPTS: ${{ github.workspace }}/pipeline-template/scripts/cloud-run
   PIPELINE_LOGGER: ${{ github.workspace }}/pipeline-template/scripts/pipeline_logs.py
   DOCKERFILE: ${{ inputs.dockerfile }}
-  DOCKER_CONTEXT: ${{ inputs.docker_context }}
+  BUILD_CONTEXT: ${{ inputs.docker_context }}
   HEALTH_PATH: ${{ inputs.health_path }}
   RUN_PORT: ${{ inputs.port }}
   RUN_MEMORY: ${{ inputs.memory }}
@@ -83,7 +83,7 @@ env:
   CLIENT_ID: ${{ secrets.PROB_SERVICE_TOKEN_CLIENT_ID }}
   CLIENT_SECRET: ${{ secrets.PROB_SERVICE_TOKEN_CLIENT_SECRET }}
   ORGANIZATION_ID: ${{ secrets.PROB_SERVICE_TOKEN_TENANT_ID }}
-  PL_PIPELINE_TYPE: MICROSERVICE
+  PL_PIPELINE_TYPE: MICROSERVICE_CLOUDRUN
   FLOW_TYPE: ${{ inputs.flow_type || secrets.FLOW_TYPE }}
   RESOURCE_ID: ${{ inputs.resource_id || secrets.RESOURCE_ID }}
 
@@ -199,7 +199,7 @@ jobs:
           IMAGE_TAG=${{ github.sha }}
           IMAGE_NAME=${ARTIFACT_REGISTRY_HOST}/${ARTIFACT_REGISTRY_REPOSITORY}/${SERVICE_NAME}
 
-          bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" DOCKER_BUILD -- docker build -f "$DOCKERFILE" -t "${IMAGE_NAME}:${IMAGE_TAG}" "$DOCKER_CONTEXT"
+          bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" DOCKER_BUILD -- docker build -f "$DOCKERFILE" -t "${IMAGE_NAME}:${IMAGE_TAG}" "$BUILD_CONTEXT"
           bash "$CLOUD_RUN_SCRIPTS/run_logged.sh" DOCKER_PUSH -- docker push "${IMAGE_NAME}:${IMAGE_TAG}"
 
       - name: Deploy to Cloud Run
