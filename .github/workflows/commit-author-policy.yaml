@@ -1,0 +1,67 @@
+name: Commit author policy
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  org-email-only:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Reject commits outside @probestack.io and @forgecrux.com
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+            RANGE="${BASE}..${HEAD}"
+          else
+            RANGE="${{ github.event.before }}..${{ github.sha }}"
+            if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+              RANGE="${{ github.sha }}"
+            fi
+          fi
+
+          if ! git rev-list --count $RANGE >/dev/null 2>&1; then
+            echo "No commits to scan in range: $RANGE"
+            exit 0
+          fi
+
+          is_allowed_email() {
+            local email="$1"
+            case "$email" in
+              *@probestack.io|*@forgecrux.com)
+                return 0
+                ;;
+              *)
+                return 1
+                ;;
+            esac
+          }
+
+          BAD=0
+          while IFS=$'\t' read -r sha email name; do
+            [ -z "$sha" ] && continue
+            if is_allowed_email "$email"; then
+              echo "OK  $sha  $email  ($name)"
+            else
+              echo "::error file=.github/workflows/commit-author-policy.yaml::Commit $sha has author $name <$email>; only *@probestack.io and *@forgecrux.com are allowed."
+              BAD=1
+            fi
+          done < <(git log --format='%H%x09%ae%x09%an' $RANGE)
+
+          if [ "$BAD" -ne 0 ]; then
+            echo "Failing: one or more commits use a disallowed author email domain."
+            exit 1
+          fi
