@@ -4,12 +4,14 @@ on:
   workflow_call:
     inputs:
       resource_id:
-        description: ForgeSphere resource ID associated with this run.
-        required: true
+        description: ForgeSphere resource ID; falls back to the RESOURCE_ID secret.
+        required: false
+        default: ''
         type: string
       flow_type:
-        description: ForgeSphere flow type associated with this run.
-        required: true
+        description: ForgeSphere flow type; falls back to the FLOW_TYPE secret.
+        required: false
+        default: ''
         type: string
       flow_change_id:
         description: Optional flow UUID; omitted values get a unique ID per run attempt.
@@ -42,6 +44,9 @@ on:
         type: string
         default: main
     secrets:
+      # Backward-compatible metadata sources, matching Apigee callers.
+      RESOURCE_ID: {required: false}
+      FLOW_TYPE: {required: false}
       GH_TOKEN: {required: true}
       PROB_SERVICE_TOKEN_URL: {required: true}
       PROB_SERVICE_TOKEN_CLIENT_ID: {required: true}
@@ -79,8 +84,8 @@ env:
   CLIENT_SECRET: ${{ secrets.PROB_SERVICE_TOKEN_CLIENT_SECRET }}
   ORGANIZATION_ID: ${{ secrets.PROB_SERVICE_TOKEN_TENANT_ID }}
   PL_PIPELINE_TYPE: MICROSERVICE
-  FLOW_TYPE: ${{ inputs.flow_type }}
-  RESOURCE_ID: ${{ inputs.resource_id }}
+  FLOW_TYPE: ${{ inputs.flow_type || secrets.FLOW_TYPE }}
+  RESOURCE_ID: ${{ inputs.resource_id || secrets.RESOURCE_ID }}
 
 permissions:
   contents: read

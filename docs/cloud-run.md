@@ -19,11 +19,11 @@ on:
     inputs:
       resource_id:
         description: ForgeSphere resource ID for this run.
-        required: true
+        required: false
         type: string
       flow_type:
         description: ForgeSphere flow type for this run.
-        required: true
+        required: false
         type: string
       flow_change_id:
         description: Optional flow UUID; leave empty to generate a new ID for this run.
@@ -48,6 +48,8 @@ jobs:
       workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
       artifact_registry_repository: ${{ vars.ARTIFACT_REGISTRY_REPOSITORY }}
     secrets:
+      RESOURCE_ID: ${{ secrets.RESOURCE_ID }}
+      FLOW_TYPE: ${{ secrets.FLOW_TYPE }}
       GH_TOKEN: ${{ secrets.GH_TOKEN }}
       PROB_SERVICE_TOKEN_URL: ${{ secrets.PROB_SERVICE_TOKEN_URL }}
       PROB_SERVICE_TOKEN_CLIENT_ID: ${{ secrets.PROB_SERVICE_TOKEN_CLIENT_ID }}
@@ -65,14 +67,24 @@ Configure these repository variables for review-load-balancer:
 | GCP_WORKLOAD_IDENTITY_PROVIDER | projects/861433193200/locations/global/workloadIdentityPools/github-pool/providers/github-provider |
 | ARTIFACT_REGISTRY_REPOSITORY | probestack-prod/probestack-prod-apps |
 
-RESOURCE_ID and FLOW_TYPE are run metadata, not secrets. ForgeSphere passes
-resource_id and flow_type via workflow_dispatch; the caller forwards them to
-the reusable workflow. Optional flow_change_id accepts a new UUID supplied for
-that run. If omitted, all jobs derive the same unique ID for the run attempt.
-For push-triggered runs, set RESOURCE_ID and FLOW_TYPE as repository variables.
-Do not store a persistent FLOW_CHANGE_ID variable: its default must stay empty.
-PL_PIPELINE_TYPE is fixed to MICROSERVICE inside the shared workflow and is not
-a caller input.
+RESOURCE_ID and FLOW_TYPE identify the ForgeSphere resource and flow. Resolution
+order is explicit workflow_dispatch input, caller repository/organization variable,
+then caller repository/organization secret. The caller forwards secrets explicitly,
+matching the Apigee workflow's metadata source. Secrets belonging only to the
+pipeline-template repository are not automatically available to the caller.
+Environment-scoped secrets are not supported by this caller; use repository or
+organization Actions secrets shared with the resource repository.
+
+ForgeSphere can still pass resource_id and flow_type as run inputs. Manual inputs
+may be omitted when configured variables or secrets provide the values. Optional
+flow_change_id accepts a new UUID for that run. If omitted, all jobs derive the
+same unique ID for the run attempt. Do not store a persistent FLOW_CHANGE_ID
+variable or secret. PL_PIPELINE_TYPE stays fixed to MICROSERVICE inside the template.
+
+Set RESOURCE_ID to this resource's real ForgeSphere ID and FLOW_TYPE to its expected
+flow type. These values cannot be inferred from the Google Cloud service name or
+project; do not copy another resource's ID. GitHub does not expose stored secret
+values for inspection.
 
 The declared OAuth logging secrets must be available to the caller. GH_TOKEN must have
 read access to ForgeCrux/pipeline-template because GITHUB_TOKEN from the caller
@@ -83,8 +95,9 @@ does not create service credentials or broaden repository access.
 
 ## Inputs and deployment
 
-Required inputs are resource_id, flow_type, project_id, service_name, service_account,
-workload_identity_provider and artifact_registry_repository.
+Required deployment inputs are project_id, service_name, service_account,
+workload_identity_provider and artifact_registry_repository. RESOURCE_ID and
+FLOW_TYPE must resolve from inputs/variables or the forwarded metadata secrets.
 
 Defaults preserve the supplied deployment: us-central1, us-central1-docker.pkg.dev,
 Java 21, root pom.xml, root Dockerfile and build context, port 8080, memory 512Mi,
@@ -159,8 +172,6 @@ dispatch. The optional UUID is reused across build, deploy and final-status jobs
 when omitted, the resolver includes the GitHub run ID and attempt to avoid reuse
 between runs. No caller PL_PIPELINE_TYPE field is accepted.
 
-Migration: merge the template update first, then the caller update immediately.
-Existing callers passing the three metadata fields under secrets must move them
-to with; the updated template no longer declares them as secrets.
+Migration: merge the template update first, then the caller update. Existing input-based callers remain supported; callers can additionally forward RESOURCE_ID and FLOW_TYPE under secrets, as in the example above.
 
-Missing or whitespace-only RESOURCE_ID/FLOW_TYPE values now stop the resolver before any log event is sent, with a message explaining run inputs and push-run repository variables.
+Missing or whitespace-only RESOURCE_ID/FLOW_TYPE values stop the resolver before any log event is sent. Configure the matching run inputs, repository variables, or forwarded Actions secrets.

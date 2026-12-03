@@ -25,7 +25,8 @@ def validate_metadata(environment):
         raise ValueError(
             "Missing ForgeSphere run metadata: " + ", ".join(missing)
             + ". Pass resource_id and flow_type as run inputs; for push runs "
-              "configure RESOURCE_ID and FLOW_TYPE repository variables.")
+              "configure RESOURCE_ID and FLOW_TYPE repository variables or forward "
+              "the matching Actions secrets.")
 
 if __name__ == "__main__":
     try:
