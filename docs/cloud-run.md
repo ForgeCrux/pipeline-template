@@ -79,7 +79,7 @@ ForgeSphere can still pass resource_id and flow_type as run inputs. Manual input
 may be omitted when configured variables or secrets provide the values. Optional
 flow_change_id accepts a new UUID for that run. If omitted, all jobs derive the
 same unique ID for the run attempt. Do not store a persistent FLOW_CHANGE_ID
-variable or secret. PL_PIPELINE_TYPE stays fixed to MICROSERVICE inside the template.
+variable or secret. PL_PIPELINE_TYPE stays fixed to MICROSERVICE_CLOUDRUN inside the template.
 
 Set RESOURCE_ID to this resource's real ForgeSphere ID and FLOW_TYPE to its expected
 flow type. These values cannot be inferred from the Google Cloud service name or
@@ -123,7 +123,7 @@ so the scripts and workflow use the same version.
 
 The existing scripts/pipeline_logs.py reporter is reused unchanged, with the
 same OAuth secrets and /pipeline-logs/v1/api/events API as Apigee. The pipeline
-type is MICROSERVICE; RESOURCE_ID and FLOW_TYPE associate it with the resource.
+type is MICROSERVICE_CLOUDRUN; RESOURCE_ID and FLOW_TYPE associate it with the resource.
 
 VALIDATION, BUILD, TEST, PACKAGE, DOCKER_CONFIG, DOCKER_BUILD, DOCKER_PUSH, DEPLOY
 and VERIFY stream command output and publish stage statuses. Every job resolves
@@ -175,3 +175,5 @@ between runs. No caller PL_PIPELINE_TYPE field is accepted.
 Migration: merge the template update first, then the caller update. Existing input-based callers remain supported; callers can additionally forward RESOURCE_ID and FLOW_TYPE under secrets, as in the example above.
 
 Missing or whitespace-only RESOURCE_ID/FLOW_TYPE values stop the resolver before any log event is sent. Configure the matching run inputs, repository variables, or forwarded Actions secrets.
+
+Cloud Run logging uses the registered `MICROSERVICE_CLOUDRUN` pipeline definition and stages. The former `MICROSERVICE` identifier is rejected by this flow. Docker build arguments use `BUILD_CONTEXT` internally; `DOCKER_CONTEXT` is reserved by Docker for selecting a daemon context and must not hold the build directory.
