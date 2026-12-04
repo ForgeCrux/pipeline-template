@@ -15,6 +15,13 @@ import pipeline_logs
 import resolve_flow_change_id as flow
 
 class LoggingTests(unittest.TestCase):
+    def test_cloud_run_workflow_matches_registered_contract(self):
+        workflow = (HERE.parents[1] / ".github/workflows/cloud-run.yaml").read_text()
+        self.assertIn("PL_PIPELINE_TYPE: MICROSERVICE_CLOUDRUN", workflow)
+        self.assertNotIn("  DOCKER_CONTEXT:", workflow)
+        self.assertIn("BUILD_CONTEXT: ${{ inputs.docker_context }}", workflow)
+        self.assertIn('"$BUILD_CONTEXT"', workflow)
+
     def test_new_runs_get_different_flow_ids(self):
         args = ("", "abcdef", "feature-adarsha", "owner/repo")
         self.assertNotEqual(flow.resolve(*args, "123", "1"),
@@ -46,7 +53,7 @@ class LoggingTests(unittest.TestCase):
                    TOKEN_ISSUER_URL="https://example.test/token",
                    CLIENT_ID="client", CLIENT_SECRET="secret", ORGANIZATION_ID="tenant",
                    FLOW_CHANGE_ID="flow", RESOURCE_ID="resource", FLOW_TYPE="DEPLOY",
-                   PL_PIPELINE_TYPE="MICROSERVICE", GITHUB_RUN_ID="123")
+                   PL_PIPELINE_TYPE="MICROSERVICE_CLOUDRUN", GITHUB_RUN_ID="123")
         with patch.dict(os.environ, env, clear=True):
             logger = pipeline_logs.PipelineLogger()
         events = []
@@ -61,7 +68,7 @@ class LoggingTests(unittest.TestCase):
         self.assertEqual(events[1]["status"], "FAILED")
         for event in events:
             self.assertEqual(event["flowChangeId"], "flow")
-            self.assertEqual(event["pipelineType"], "MICROSERVICE")
+            self.assertEqual(event["pipelineType"], "MICROSERVICE_CLOUDRUN")
             self.assertEqual(event["flow"]["resourceId"], "resource")
             self.assertEqual(event["trigger"]["githubRunId"], "123")
 
