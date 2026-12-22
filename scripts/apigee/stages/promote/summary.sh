@@ -18,6 +18,7 @@ _summary() {
 | Nexus Version | ${NEXUS_VERSION} |
 | Apigee Revision | ${REVISION} |
 | ForgeSphere Config | ${CICD_CONFIG_ID} |
+| ForgeSphere Resource | ${RESOURCE_ID} |
 EOF
   )"
 

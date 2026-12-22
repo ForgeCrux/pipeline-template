@@ -1,4 +1,5 @@
-name: Reusable Apigee Promote / Rollback
+name: Legacy Apigee Promote / Rollback (old)
+# Legacy only. Use apigee-promote-rollback-v1.yaml for new integrations.
 
 on:
   # Allows REST API / GitHub UI execution

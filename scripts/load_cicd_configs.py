@@ -15,6 +15,7 @@ Environment variables:
     RESOURCE_TYPE         apis or sharedflows
     ENVIRONMENT           ForgeSphere environment the workflow is for (dev, qa, ...)
     APIGEE_ENV            Apigee environment, to pick that environment's deployment target (optional)
+    CICD_CONFIG_PURPOSE   build (default) or release; releases do not require branch/Sonar settings
     GITHUB_OUTPUT         GitHub Actions output file
 """
 
@@ -213,6 +214,9 @@ def main() -> None:
     environment_group = os.environ.get("ENVIRONMENT", "").strip().upper()
     apigee_env = os.environ.get("APIGEE_ENV", "").strip()
     github_output = os.environ.get("GITHUB_OUTPUT")
+    purpose = os.environ.get("CICD_CONFIG_PURPOSE", "build").strip()
+    if purpose not in {"build", "release"}:
+        fail("CICD_CONFIG_PURPOSE must be build or release")
 
     # ------------------------------------------------
     # VALIDATION
@@ -267,7 +271,7 @@ def main() -> None:
             merge_tag = branch.get("tag")
             break
 
-    if not merge_branch:
+    if purpose == "build" and not merge_branch:
         fail("merge branch not configured")
 
     # ------------------------------------------------
@@ -285,11 +289,11 @@ def main() -> None:
     sonar_token = sonar_credentials.get("token")
     sonar_project_key = deploy_proxy
 
-    if not sonar_host_url:
+    if purpose == "build" and not sonar_host_url:
         fail("SONAR_HOST_URL not configured")
-    if not sonar_token:
+    if purpose == "build" and not sonar_token:
         fail("SONAR_TOKEN not configured")
-    if not sonar_project_key:
+    if purpose == "build" and not sonar_project_key:
         fail("SONAR_PROJECT_KEY not configured")
 
     # ------------------------------------------------
