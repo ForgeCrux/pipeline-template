@@ -24,7 +24,7 @@ _download() {
     --user "${NEXUS_USERNAME}:${NEXUS_PASSWORD}" \
     --output "$artifact_file" \
     --write-out "%{http_code}" \
-    "$url")"
+    "$url")" || return 1
 
   echo "Nexus HTTP Status: $status"
 
@@ -39,7 +39,7 @@ _download() {
   ls -lh "$artifact_file"
 
   # Validate ZIP integrity inline (no separate stage needed).
-  unzip -t "$artifact_file" >/dev/null
+  unzip -t "$artifact_file" >/dev/null || return 1
   echo "Package integrity: OK"
 
   {

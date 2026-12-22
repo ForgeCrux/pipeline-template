@@ -3,8 +3,14 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_common.sh"
 
 _deploy() {
-  local url="https://apigee.googleapis.com/v1/organizations/${APIGEE_ORG}/environments/${APIGEE_ENV}/${RESOURCE_TYPE}/${DEPLOY_PROXY}/revisions/${REVISION}/deployments?override=true"
-  local response; response="$(mktemp)"
+  : "${TOKEN:?Apigee access token is required}"
+  : "${APIGEE_SERVICE_ACCOUNT_EMAIL:?Apigee service account email is required}"
+  [[ "${REVISION:-}" =~ ^[0-9]+$ ]] || { echo "ERROR: revision must be numeric" >&2; return 1; }
+  local encoded
+  encoded="$(printf '%s' "$APIGEE_SERVICE_ACCOUNT_EMAIL" | jq -sRr @uri)" || return 1
+  local url="https://apigee.googleapis.com/v1/organizations/${APIGEE_ORG}/environments/${APIGEE_ENV}/${RESOURCE_TYPE}/${DEPLOY_PROXY}/revisions/${REVISION}/deployments?override=true&serviceAccount=${encoded}"
+  # Global in run_step's subprocess so the EXIT trap can still read it.
+  response="$(mktemp)" || return 1
   trap 'rm -f "$response"' EXIT
 
   echo "=========================================="
@@ -23,7 +29,7 @@ _deploy() {
     --header "Authorization: Bearer $TOKEN" \
     --output "$response" \
     --write-out "%{http_code}" \
-    "$url")"
+    "$url")" || return 1
 
   echo "Deployment HTTP Status: $status"
   echo ""

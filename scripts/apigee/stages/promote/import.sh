@@ -3,8 +3,9 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_common.sh"
 
 _import() {
+  : "${TOKEN:?Apigee access token is required}"
   local url="https://apigee.googleapis.com/v1/organizations/${APIGEE_ORG}/${RESOURCE_TYPE}?action=import&name=${DEPLOY_PROXY}"
-  local response; response="$(mktemp)"
+  response="$(mktemp)" || return 1
   trap 'rm -f "$response"' EXIT
 
   echo "=========================================="
@@ -24,7 +25,7 @@ _import() {
     --form "file=@${ARTIFACT_FILE}" \
     --output "$response" \
     --write-out "%{http_code}" \
-    "$url")"
+    "$url")" || return 1
 
   echo "Apigee Import HTTP Status: $status"
   echo ""
@@ -39,8 +40,8 @@ _import() {
   fi
 
   local revision
-  revision="$(jq -r '.revision // empty' "$response")"
-  [ -n "$revision" ] || { echo "Revision was not returned by Apigee" >&2; return 1; }
+  revision="$(jq -r '.revision // empty' "$response")" || return 1
+  [[ "$revision" =~ ^[0-9]+$ ]] || { echo "ERROR: Apigee did not return a numeric revision" >&2; return 1; }
 
   echo "New Apigee revision: $revision"
   echo "revision=$revision" >> "$GITHUB_OUTPUT"

@@ -3,6 +3,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../_common.sh"
 
 _verify() {
+  : "${TOKEN:?Apigee access token is required}"
+  [[ "${REVISION:-}" =~ ^[0-9]+$ ]] || { echo "ERROR: revision must be numeric" >&2; return 1; }
   local url="https://apigee.googleapis.com/v1/organizations/${APIGEE_ORG}/environments/${APIGEE_ENV}/${RESOURCE_TYPE}/${DEPLOY_PROXY}/revisions/${REVISION}/deployments"
 
   echo "Waiting for Apigee deployment to become ready..."
@@ -12,13 +14,22 @@ _verify() {
     local response
     response="$(curl --silent --show-error --location \
       --header "Authorization: Bearer $TOKEN" \
-      "$url")"
+      --write-out $'\n%{http_code}' \
+      "$url")" || return 1
+    local status="${response##*$'\n'}"
+    response="${response%$'\n'*}"
+    if [[ "$status" != "200" ]]; then
+      case "$status" in
+        404|429|5??) sleep 10; continue ;;
+        *) echo "ERROR: deployment verification failed (HTTP $status)" >&2; return 1 ;;
+      esac
+    fi
 
     echo ""
     echo "Attempt: $attempt"
 
     local state
-    state="$(echo "$response" | jq -r '.state // empty')"
+    state="$(echo "$response" | jq -r '.state // empty')" || return 1
     echo "Deployment state: ${state:-UNKNOWN}"
 
     if [[ "$state" == "READY" ]]; then
